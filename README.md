@@ -128,7 +128,27 @@ Text attachments sent to the Discord bot are now truncated at **2,048 bytes** (p
 - **Telegram:** Text, image, and voice support.
 - **Discord:** DMs, server mentions/replies, slash commands, voice messages, and image attachments.
 - **Slack:** Socket Mode bot — DMs, channel mentions, threads, voice messages, and file attachments. Configure `SLACK_BOT_TOKEN` and `SLACK_APP_TOKEN` in your environment or `settings.json`.
+- **Lark / Feishu:** DMs and group @mentions via the external [`lark-cli`](https://github.com/larksuite/cli). Auth lives in `lark-cli` (run `lark-cli doctor`), so there is no token in `settings.json` — enable the channel and add your open_id(s) (see below).
 - **Time Awareness:** Message time prefixes help the agent understand delays and daily patterns.
+
+### Lark / Feishu Setup
+
+The Lark channel shells out to [`lark-cli`](https://github.com/larksuite/cli) instead of holding a token: it streams inbound messages via `lark-cli event consume im.message.receive_v1` and replies via `lark-cli im +messages-send`. Each chat gets its own isolated session (`lark:<chat_id>`), while persona (`CLAUDE.md`) and long-term memory are shared with every other channel.
+
+1. Install `lark-cli` and log in (`lark-cli doctor` should report `bot_identity = ready`).
+2. In the Feishu/Lark developer console, enable **Event Subscription (long-connection mode)** and subscribe to `im.message.receive_v1`. Give the bot the `im:message` scopes.
+3. Configure the channel in `.claude/claudeclaw/settings.json` (the allowlist is **fail-closed** — an empty list blocks everyone):
+
+```json
+"lark": {
+  "enabled": true,
+  "allowedUserIds": ["ou_your_open_id"],
+  "listenChats": [],
+  "identity": "bot"
+}
+```
+
+`allowedUserIds` are Lark open_ids (`ou_…`). `listenChats` optionally restricts which group `chat_id`s (`oc_…`) the bot answers in; leave empty to respond in every group it receives a message from. Get your own open_id with `lark-cli contact +get-user --as user`. Run standalone with `bun run src/index.ts lark`, or let the daemon start it automatically when `lark.enabled` is true.
 
 ### Multi-Session Threads (Discord)
 - **Independent Thread Sessions:** Each Discord thread gets its own Claude CLI session, fully isolated from the main channel.

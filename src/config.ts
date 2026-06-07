@@ -81,6 +81,7 @@ const DEFAULT_SETTINGS: Settings = {
   telegram: { token: "", allowedUserIds: [], listenChats: [], receiveEnabled: true, dmIsolation: "shared" },
   discord: { token: "", allowedUserIds: [], listenChannels: [], listenGuilds: [], allowedGuilds: [], imageOutputRoots: [], streaming: false },
   slack: { botToken: "", appToken: "", allowedUserIds: [], listenChannels: [], allowBots: [], allowBotIds: [] },
+  lark: { enabled: false, allowedUserIds: [], listenChats: [], identity: "bot" },
   security: { level: "moderate", allowedTools: [], disallowedTools: [] },
   web: { enabled: false, host: "127.0.0.1", port: 4632 },
   stt: { baseUrl: "", model: "" },
@@ -143,6 +144,19 @@ export interface SlackConfig {
   allowBotIds: string[];  // Optional: Slack app/bot IDs (B...) that may post; empty = any bot in allowBots channel
 }
 
+export interface LarkConfig {
+  /**
+   * Lark/Feishu uses the external `lark-cli` for auth (credentials live in lark-cli's
+   * own config, not here), so there is no token to gate on — enablement is explicit.
+   * Default: false.
+   */
+  enabled: boolean;
+  allowedUserIds: string[]; // Lark open_ids (ou_...) allowed to talk to the bot
+  listenChats: string[];    // Group chat_ids (oc_...) to respond in; empty = respond in every received group chat
+  /** lark-cli identity used for both receiving (event consume) and sending. Default: "bot". */
+  identity: "bot" | "user";
+}
+
 export type SecurityLevel =
   | "locked"
   | "strict"
@@ -177,6 +191,7 @@ export interface Settings {
   telegram: TelegramConfig;
   discord: DiscordConfig;
   slack: SlackConfig;
+  lark: LarkConfig;
   security: SecurityConfig;
   web: WebConfig;
   stt: SttConfig;
@@ -379,6 +394,12 @@ function parseSettings(
       listenChannels: Array.isArray(raw.slack?.listenChannels) ? raw.slack.listenChannels.map(String) : [],
       allowBots: Array.isArray(raw.slack?.allowBots) ? raw.slack.allowBots.map(String) : [],
       allowBotIds: Array.isArray(raw.slack?.allowBotIds) ? raw.slack.allowBotIds.map(String) : [],
+    },
+    lark: {
+      enabled: raw.lark?.enabled === true || process.env.LARK_CHANNEL_ENABLED === "1",
+      allowedUserIds: Array.isArray(raw.lark?.allowedUserIds) ? raw.lark.allowedUserIds.map(String) : [],
+      listenChats: Array.isArray(raw.lark?.listenChats) ? raw.lark.listenChats.map(String) : [],
+      identity: raw.lark?.identity === "user" ? "user" : "bot",
     },
     security: {
       level,

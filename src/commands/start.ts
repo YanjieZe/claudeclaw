@@ -221,6 +221,7 @@ export async function start(args: string[] = []) {
   let telegramFlag = false;
   let discordFlag = false;
   let slackFlag = false;
+  let larkFlag = false;
   let debugFlag = false;
   let webFlag = false;
   let replaceExistingFlag = false;
@@ -239,6 +240,8 @@ export async function start(args: string[] = []) {
       discordFlag = true;
     } else if (arg === "--slack") {
       slackFlag = true;
+    } else if (arg === "--lark") {
+      larkFlag = true;
     } else if (arg === "--debug") {
       debugFlag = true;
     } else if (arg === "--web") {
@@ -264,7 +267,7 @@ export async function start(args: string[] = []) {
   }
   const payload = payloadParts.join(" ").trim();
   if (hasPromptFlag && !payload) {
-    console.error("Usage: claudeclaw start --prompt <prompt> [--trigger] [--telegram] [--discord] [--slack] [--debug] [--web] [--web-port <port>] [--replace-existing]");
+    console.error("Usage: claudeclaw start --prompt <prompt> [--trigger] [--telegram] [--discord] [--slack] [--lark] [--debug] [--web] [--web-port <port>] [--replace-existing]");
     process.exit(1);
   }
   if (!hasPromptFlag && payload) {
@@ -281,6 +284,10 @@ export async function start(args: string[] = []) {
   }
   if (slackFlag && !hasTriggerFlag) {
     console.error("`--slack` with `start` requires `--trigger`.");
+    process.exit(1);
+  }
+  if (larkFlag && !hasTriggerFlag) {
+    console.error("`--lark` with `start` requires `--trigger`.");
     process.exit(1);
   }
   if (hasPromptFlag && !hasTriggerFlag && (webFlag || webPortFlag !== null)) {
@@ -346,6 +353,7 @@ export async function start(args: string[] = []) {
   let web: WebServerHandle | null = null;
   let discordStopGateway: (() => void) | null = null;
   let slackStopFn: (() => void) | null = null;
+  let larkStopFn: (() => void) | null = null;
 
   // Plugin system — initialize before gateway start
   const pluginManager = new PluginManager(process.cwd());
@@ -359,6 +367,7 @@ export async function start(args: string[] = []) {
     setPluginManager(null);
     if (discordStopGateway) discordStopGateway();
     if (slackStopFn) slackStopFn();
+    if (larkStopFn) larkStopFn();
     if (web) web.stop();
     await teardownStatusline();
     await cleanupPidFile();
@@ -472,6 +481,39 @@ export async function start(args: string[] = []) {
 
   await initSlack(currentSettings.slack.botToken, currentSettings.slack.appToken);
   if (!slackBotToken) console.log("  Slack: not configured");
+
+  // --- Lark ---
+  let larkSendToUser: ((userId: string, text: string) => Promise<void>) | null = null;
+  let larkEnabled = false;
+
+  async function initLark(enabled: boolean) {
+    if (enabled && !larkEnabled) {
+      const { startLark, sendMessageToUser: larkSend, stopLark } = await import("./lark");
+      startLark(debugFlag);
+      larkStopFn = stopLark;
+      larkSendToUser = (userId, text) => larkSend(userId, text);
+      larkEnabled = true;
+      console.log(`[${ts()}] Lark: enabled`);
+    } else if (!enabled && larkEnabled) {
+      if (larkStopFn) larkStopFn();
+      larkStopFn = null;
+      larkSendToUser = null;
+      larkEnabled = false;
+      console.log(`[${ts()}] Lark: disabled`);
+    }
+  }
+
+  // Fail-closed: refuse to start the Lark channel with an empty allowlist
+  // (checked before init so we never spawn the consumer just to exit).
+  if (currentSettings.lark.enabled && currentSettings.lark.allowedUserIds.length === 0) {
+    console.error("Refusing to start: lark.enabled is true but lark.allowedUserIds is empty.");
+    console.error("The allowlist is fail-closed; an empty list blocks all users.");
+    console.error("Add your Lark open_id(s) to lark.allowedUserIds in .claude/claudeclaw/settings.json.");
+    process.exit(1);
+  }
+
+  await initLark(currentSettings.lark.enabled);
+  if (!larkEnabled) console.log("  Lark: not configured");
 
   // Wire channel senders into plugin runtime so plugins can send messages
   if (pluginManager.hasPlugins) {
@@ -660,6 +702,18 @@ export async function start(args: string[] = []) {
     }
   }
 
+  function forwardToLark(label: string, result: { exitCode: number; stdout: string; stderr: string }) {
+    if (!larkSendToUser || currentSettings.lark.allowedUserIds.length === 0) return;
+    const text = result.exitCode === 0
+      ? `${label ? `[${label}]\n` : ""}${result.stdout || "(empty)"}`
+      : `${label ? `[${label}] ` : ""}error (exit ${result.exitCode}): ${extractErrorDetail(result) || "Unknown"}`;
+    for (const userId of currentSettings.lark.allowedUserIds) {
+      larkSendToUser(userId, text).catch((err) =>
+        console.error(`[Lark] Failed to forward to ${userId}: ${err}`)
+      );
+    }
+  }
+
   // --- Heartbeat scheduling ---
   function scheduleHeartbeat() {
     if (heartbeatTimer) clearTimeout(heartbeatTimer);
@@ -749,6 +803,7 @@ export async function start(args: string[] = []) {
     if (telegramFlag) forwardToTelegram("", triggerResult);
     if (discordFlag) forwardToDiscord("", triggerResult);
     if (slackFlag) forwardToSlack("", triggerResult);
+    if (larkFlag) forwardToLark("", triggerResult);
     if (triggerResult.exitCode !== 0) {
       console.error(`[${ts()}] Startup trigger failed (exit ${triggerResult.exitCode}). Daemon will continue running.`);
     }
@@ -817,6 +872,9 @@ export async function start(args: string[] = []) {
 
       // Slack changes
       await initSlack(newSettings.slack.botToken, newSettings.slack.appToken);
+
+      // Lark changes
+      await initLark(newSettings.lark.enabled);
     } catch (err) {
       console.error(`[${ts()}] Hot-reload error:`, err);
     }

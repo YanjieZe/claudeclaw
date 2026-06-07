@@ -5,6 +5,7 @@ import { status } from "./commands/status";
 import { telegram } from "./commands/telegram";
 import { discord } from "./commands/discord";
 import { slack } from "./commands/slack";
+import { lark } from "./commands/lark";
 import { send } from "./commands/send";
 
 const args = process.argv.slice(2);
@@ -26,6 +27,8 @@ if (command === "--stop-all") {
   discord();
 } else if (command === "slack") {
   slack();
+} else if (command === "lark") {
+  lark();
 } else if (command === "send") {
   send(args.slice(1));
 } else {
