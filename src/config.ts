@@ -81,12 +81,12 @@ const DEFAULT_SETTINGS: Settings = {
   telegram: { token: "", allowedUserIds: [], listenChats: [], receiveEnabled: true, dmIsolation: "shared" },
   discord: { token: "", allowedUserIds: [], listenChannels: [], listenGuilds: [], allowedGuilds: [], imageOutputRoots: [], streaming: false },
   slack: { botToken: "", appToken: "", allowedUserIds: [], listenChannels: [], allowBots: [], allowBotIds: [] },
-  lark: { enabled: false, allowedUserIds: [], listenChats: [], identity: "bot" },
+  lark: { enabled: false, allowedUserIds: [], ownerUserId: "", listenChats: [], identity: "bot", botMentionName: "", typingReaction: "", streaming: false, appId: "", appSecret: "", apiBase: "https://open.larksuite.com" },
   security: { level: "moderate", allowedTools: [], disallowedTools: [] },
   web: { enabled: false, host: "127.0.0.1", port: 4632 },
   stt: { baseUrl: "", model: "" },
   sessionTimeoutMs: DEFAULT_SESSION_TIMEOUT_MS,
-  timeouts: { telegram: 5, heartbeat: 15, job: 30, default: 5 },
+  timeouts: { telegram: 5, heartbeat: 15, job: 30, lark: 30, default: 5 },
   watchdog: { maxConsecutiveTimeouts: null, maxRuntimeSeconds: null },
   session: { autoRotate: false, maxMessages: 50, maxAgeHours: 24, summaryPath: "" },
   plugins: {},
@@ -152,9 +152,39 @@ export interface LarkConfig {
    */
   enabled: boolean;
   allowedUserIds: string[]; // Lark open_ids (ou_...) allowed to talk to the bot
+  /**
+   * The owner's open_id. The owner is the private user whose CLAUDE.md/memory/context this agent
+   * carries; any OTHER allowlisted user is treated as a non-owner and the bot is instructed not to
+   * reveal the owner's private information to them. Defaults to allowedUserIds[0] when empty.
+   */
+  ownerUserId: string;
   listenChats: string[];    // Group chat_ids (oc_...) to respond in; empty = respond in every received group chat
   /** lark-cli identity used for both receiving (event consume) and sending. Default: "bot". */
   identity: "bot" | "user";
+  /**
+   * Bot display name used for @mention detection in group chats. When non-empty, the bot only
+   * responds in group chats when the message content includes `@<botMentionName>`. Empty = respond
+   * to all group messages (old behaviour). Default: "".
+   */
+  botMentionName: string;
+  /**
+   * Optional Lark reaction emoji_type shown on the user's incoming message while the bot composes
+   * a reply, then removed once the reply is sent (a "typing"/"working" indicator). e.g. "Typing", "OnIt".
+   * Must be one of Lark's fixed reaction keys — arbitrary unicode is rejected by the API. Empty = off.
+   */
+  typingReaction: string;
+  /**
+   * When true, stream replies into a live-updating interactive card via direct HTTP (fast, ~250ms/patch).
+   * Requires appId + appSecret (used to mint a tenant_access_token). When false, send the final reply as
+   * plain text via lark-cli. Default: false.
+   */
+  streaming: boolean;
+  /** Lark app id (cli_...), required for streaming. env override: LARK_APP_ID. */
+  appId: string;
+  /** Lark app secret, required for streaming. Prefer the LARK_APP_SECRET env var over storing it here. */
+  appSecret: string;
+  /** Lark/Feishu open-API base URL. Default: larksuite international. env override: LARK_API_BASE. */
+  apiBase: string;
 }
 
 export type SecurityLevel =
@@ -176,6 +206,8 @@ export interface TimeoutsConfig {
   heartbeat: number;
   /** Max minutes for a scheduled job subprocess. Default: 30 min. */
   job: number;
+  /** Max minutes for a Lark/Feishu message subprocess. Default: 15 min. */
+  lark: number;
   /** Max minutes for all other subprocesses (bootstrap, trigger, etc). Default: 5 min. */
   default: number;
 }
@@ -398,8 +430,15 @@ function parseSettings(
     lark: {
       enabled: raw.lark?.enabled === true || process.env.LARK_CHANNEL_ENABLED === "1",
       allowedUserIds: Array.isArray(raw.lark?.allowedUserIds) ? raw.lark.allowedUserIds.map(String) : [],
+      ownerUserId: typeof raw.lark?.ownerUserId === "string" ? raw.lark.ownerUserId.trim() : "",
       listenChats: Array.isArray(raw.lark?.listenChats) ? raw.lark.listenChats.map(String) : [],
       identity: raw.lark?.identity === "user" ? "user" : "bot",
+      botMentionName: typeof raw.lark?.botMentionName === "string" ? raw.lark.botMentionName.trim() : "",
+      typingReaction: typeof raw.lark?.typingReaction === "string" ? raw.lark.typingReaction.trim() : "",
+      streaming: raw.lark?.streaming === true,
+      appId: process.env.LARK_APP_ID?.trim() || (typeof raw.lark?.appId === "string" ? raw.lark.appId.trim() : ""),
+      appSecret: process.env.LARK_APP_SECRET?.trim() || (typeof raw.lark?.appSecret === "string" ? raw.lark.appSecret.trim() : ""),
+      apiBase: process.env.LARK_API_BASE?.trim() || (typeof raw.lark?.apiBase === "string" && raw.lark.apiBase.trim() ? raw.lark.apiBase.trim() : "https://open.larksuite.com"),
     },
     security: {
       level,
@@ -429,6 +468,7 @@ function parseSettings(
       telegram: Number.isFinite(raw.timeouts?.telegram) && Number(raw.timeouts.telegram) > 0 ? Number(raw.timeouts.telegram) : 5,
       heartbeat: Number.isFinite(raw.timeouts?.heartbeat) && Number(raw.timeouts.heartbeat) > 0 ? Number(raw.timeouts.heartbeat) : 15,
       job: Number.isFinite(raw.timeouts?.job) && Number(raw.timeouts.job) > 0 ? Number(raw.timeouts.job) : 30,
+      lark: Number.isFinite(raw.timeouts?.lark) && Number(raw.timeouts.lark) > 0 ? Number(raw.timeouts.lark) : 30,
       default: Number.isFinite(raw.timeouts?.default) && Number(raw.timeouts.default) > 0 ? Number(raw.timeouts.default) : 5,
     },
     watchdog: parseWatchdogConfig(raw.watchdog),

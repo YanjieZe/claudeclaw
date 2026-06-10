@@ -361,6 +361,8 @@ function resolveTimeoutMs(name: string): number {
     minutes = t.heartbeat;
   } else if (name === "job") {
     minutes = t.job;
+  } else if (name === "lark") {
+    minutes = t.lark;
   } else {
     minutes = t.default;
   }
