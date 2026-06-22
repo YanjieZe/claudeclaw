@@ -1,0 +1,76 @@
+{
+  "_README": "Copy this file to .claude/claudeclaw/settings.json and fill in your own values. NEVER commit the real settings.json — it holds secrets and is gitignored. Empty-string secrets and empty allowlists below are placeholders.",
+
+  "model": "opus",
+  "api": "",
+  "fallback": {
+    "model": "glm",
+    "api": ""
+  },
+
+  "agentic": {
+    "enabled": false,
+    "defaultMode": "implementation",
+    "modes": [
+      {
+        "name": "planning",
+        "model": "opus",
+        "keywords": ["plan", "design", "architect", "research", "analyze", "think", "evaluate", "review"],
+        "phrases": ["how should i", "what's the best way to", "help me decide"]
+      },
+      {
+        "name": "implementation",
+        "model": "sonnet",
+        "keywords": ["implement", "code", "write", "fix", "deploy", "test", "commit"]
+      }
+    ]
+  },
+
+  "timezone": "UTC+8",
+
+  "heartbeat": {
+    "enabled": false,
+    "interval": 120,
+    "prompt": "do nothing for now"
+  },
+
+  "telegram": {
+    "token": "",
+    "allowedUserIds": []
+  },
+
+  "discord": {
+    "token": "",
+    "allowedUserIds": [],
+    "listenChannels": []
+  },
+
+  "lark": {
+    "_help": "Native Lark/Feishu channel. Get appId/appSecret from the Feishu/Lark developer console. allowedUserIds + ownerUserId are open_id values (ou_...). The allowlist is FAIL-CLOSED: an empty list refuses to start the channel.",
+    "enabled": false,
+    "allowedUserIds": [],
+    "ownerUserId": "",
+    "listenChats": [],
+    "botMentionName": "YourBotName",
+    "identity": "bot",
+    "typingReaction": "Typing",
+    "streaming": true,
+    "appId": "",
+    "appSecret": "",
+    "apiBase": "https://open.larksuite.com"
+  },
+
+  "security": {
+    "_help": "level: locked | strict | moderate | unrestricted. additionalDirectories widens the allowed scope to extra ABSOLUTE paths (also passed as --add-dir) without going fully unrestricted — use it to let the agent work on a sibling project too.",
+    "level": "moderate",
+    "allowedTools": [],
+    "disallowedTools": [],
+    "additionalDirectories": []
+  },
+
+  "web": {
+    "enabled": true,
+    "host": "127.0.0.1",
+    "port": 4632
+  }
+}

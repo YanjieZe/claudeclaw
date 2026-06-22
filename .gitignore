@@ -2,3 +2,10 @@
 node_modules
 .codemachine
 AGENTS.md
+
+# Local runtime / agent state (never push)
+.agents/
+.in_use/
+
+# SOMA internal business content — confidential, must never be committed
+.soma-tmp/
