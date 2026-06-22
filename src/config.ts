@@ -82,7 +82,7 @@ const DEFAULT_SETTINGS: Settings = {
   discord: { token: "", allowedUserIds: [], listenChannels: [], listenGuilds: [], allowedGuilds: [], imageOutputRoots: [], streaming: false },
   slack: { botToken: "", appToken: "", allowedUserIds: [], listenChannels: [], allowBots: [], allowBotIds: [] },
   lark: { enabled: false, allowedUserIds: [], ownerUserId: "", listenChats: [], identity: "bot", botMentionName: "", typingReaction: "", streaming: false, appId: "", appSecret: "", apiBase: "https://open.larksuite.com" },
-  security: { level: "moderate", allowedTools: [], disallowedTools: [] },
+  security: { level: "moderate", allowedTools: [], disallowedTools: [], additionalDirectories: [] },
   web: { enabled: false, host: "127.0.0.1", port: 4632 },
   stt: { baseUrl: "", model: "" },
   sessionTimeoutMs: DEFAULT_SESSION_TIMEOUT_MS,
@@ -197,6 +197,14 @@ export interface SecurityConfig {
   level: SecurityLevel;
   allowedTools: string[];
   disallowedTools: string[];
+  /**
+   * Extra absolute directories the agent may access on top of the project dir.
+   * Widens the directory scope (and adds `--add-dir`) for `locked`/`strict`/`moderate`
+   * without going fully `unrestricted`. Ignored when level is `unrestricted`
+   * (which already has no directory restriction). Relative/non-absolute entries
+   * are dropped at parse time.
+   */
+  additionalDirectories: string[];
 }
 
 export interface TimeoutsConfig {
@@ -447,6 +455,11 @@ function parseSettings(
         : [],
       disallowedTools: Array.isArray(raw.security?.disallowedTools)
         ? raw.security.disallowedTools
+        : [],
+      additionalDirectories: Array.isArray(raw.security?.additionalDirectories)
+        ? raw.security.additionalDirectories.filter(
+            (d: unknown): d is string => typeof d === "string" && isAbsolute(d.trim()),
+          ).map((d: string) => d.trim())
         : [],
     },
     web: {
