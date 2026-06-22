@@ -77,17 +77,24 @@ async function larkHttp(
   const qs = query ? "?" + new URLSearchParams(query).toString() : "";
   const url = `${cfg.apiBase}${path}${qs}`;
   const call = async (token: string) => {
-    const res = await fetch(url, {
-      method,
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json; charset=utf-8" },
-      body: body ? JSON.stringify(body) : undefined,
-    });
-    return (await res.json()) as { code?: number; msg?: string; data?: any };
+    try {
+      const res = await fetch(url, {
+        method,
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json; charset=utf-8" },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      return (await res.json()) as { code?: number; msg?: string; data?: any };
+    } catch (err) {
+      // Transient network failures (ECONNRESET, proxy drops, timeouts) must never crash the daemon.
+      // Honor the `| null` contract — a dropped streaming-card patch is non-fatal and simply retries later.
+      console.error(`[Lark] http ${method} ${path} failed: ${err instanceof Error ? err.message : err}`);
+      return null;
+    }
   };
   let token = await getTenantToken(cfg);
   if (!token) return null;
   let j = await call(token);
-  if (j.code !== undefined && TOKEN_INVALID_CODES.has(j.code)) {
+  if (j && j.code !== undefined && TOKEN_INVALID_CODES.has(j.code)) {
     tokenCache = null;
     token = await getTenantToken(cfg);
     if (token) j = await call(token);
@@ -125,7 +132,7 @@ export function createCardStreamer(cfg: LarkStreamConfig, chatId: string, opts: 
   let lastPatchAt = 0;
   let pending: ReturnType<typeof setTimeout> | null = null;
 
-  const deferTimer = setTimeout(() => { void ensureCard(); }, DEFER_MS);
+  const deferTimer = setTimeout(() => { ensureCard().catch(() => {}); }, DEFER_MS);
 
   function progressBody(): string {
     if (!showSteps || steps.length === 0) return writing ? "✍️ 正在整理回复…" : "⏳ 处理中…";
@@ -170,7 +177,7 @@ export function createCardStreamer(cfg: LarkStreamConfig, chatId: string, opts: 
     const wait = Math.max(0, PATCH_THROTTLE_MS - (Date.now() - lastPatchAt));
     pending = setTimeout(() => {
       pending = null;
-      void patch(progressBody(), STATUS_WORKING);
+      patch(progressBody(), STATUS_WORKING).catch(() => {});
     }, wait);
   }
 
@@ -203,7 +210,7 @@ export function createCardStreamer(cfg: LarkStreamConfig, chatId: string, opts: 
           while (steps.length > MAX_STEPS) steps.shift();
         }
       }
-      void ensureCard(); // a tool means real work → materialize the card (generic for non-owners)
+      ensureCard().catch(() => {}); // a tool means real work → materialize the card (generic for non-owners)
       schedule();
     },
     async finish(text: string): Promise<boolean> {
